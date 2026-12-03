@@ -1,0 +1,61 @@
+"""Vidarebefordran av faktura-PDF:er till Projektkolls intags-API.
+
+POST /api/inbox/invoice tar emot PDF:er (multipart) + avsändarmetadata och
+skapar fakturautkast med AI-tolkning i granskningskön. Dubblettskyddet
+(SHA-256) ligger i Projektkoll, så samma fil kan skickas flera gånger utan
+att dubbletter uppstår — omkörningar är ofarliga.
+
+Autentisering: Cloudflare Access service token (CF-Access-Client-Id/-Secret)
+plus valfri X-Inbox-Key. Konfigureras via PROJEKTKOLL_INBOX_URL m.fl. i .env;
+utan URL är vidarebefordran avstängd.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import httpx
+
+from mailroom.config import settings
+
+log = logging.getLogger("mailroom.forward")
+
+
+def forwarding_enabled() -> bool:
+    return bool(settings.projektkoll_inbox_url)
+
+
+def _headers() -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if settings.cf_access_client_id and settings.cf_access_client_secret:
+        headers["CF-Access-Client-Id"] = settings.cf_access_client_id
+        headers["CF-Access-Client-Secret"] = settings.cf_access_client_secret
+    if settings.projektkoll_inbox_key:
+        headers["X-Inbox-Key"] = settings.projektkoll_inbox_key
+    return headers
+
+
+def forward_invoices(
+    pdfs: list[tuple[str, bytes]],
+    *,
+    sender: str = "",
+    subject: str = "",
+    received_at: str = "",
+) -> dict[str, Any]:
+    """Skicka ett mails PDF-bilagor till intags-API:t. Kastar vid fel —
+    anroparen avgör hur misslyckanden loggas/notifieras."""
+    if not settings.projektkoll_inbox_url:
+        raise RuntimeError("PROJEKTKOLL_INBOX_URL är inte satt")
+    files = [("pdf", (name, content, "application/pdf")) for name, content in pdfs]
+    data = {k: v for k, v in (
+        ("sender", sender), ("subject", subject), ("receivedAt", received_at),
+    ) if v}
+    with httpx.Client(timeout=120) as c:  # AI-tolkningen tar en stund per fil
+        r = c.post(settings.projektkoll_inbox_url, headers=_headers(), files=files, data=data)
+        r.raise_for_status()
+        result: dict[str, Any] = r.json()
+    log.info(
+        "Projektkoll tog emot %d fil(er): %d nya, %d dubbletter, %d fel",
+        len(pdfs), result.get("imported", 0), result.get("duplicates", 0), result.get("failed", 0),
+    )
+    return result

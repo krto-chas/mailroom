@@ -22,6 +22,7 @@ from mailroom.db.models import (
     Project,
 )
 from mailroom.db.session import get_session
+from mailroom.forward import forward_invoices, forwarding_enabled
 from mailroom.graph import client as graph
 from mailroom.notify import notify
 
@@ -184,6 +185,49 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
                     att.analyzed = True
                 except Exception as e:
                     log.error("Dokumentanalys misslyckades (%s): %s", a["name"], e)
+
+    # Leverantörsfakturor: skicka PDF-bilagorna till Projektkolls intags-API.
+    # Aktiveras av PROJEKTKOLL_INBOX_URL (oberoende av shadow mode — mailen rörs inte,
+    # Projektkoll skapar bara utkast i granskningskön och dubbletter stoppas där).
+    if category == Category.leverantorsfaktura and forwarding_enabled():
+        pdfs = [
+            (a["name"], a["content"])
+            for a in attachments
+            if a.get("content") and a["name"].lower().endswith(".pdf")
+        ]
+        if pdfs:
+            try:
+                outcome = forward_invoices(
+                    pdfs,
+                    sender=sender,
+                    subject=subject,
+                    received_at=msg.get("receivedDateTime", ""),
+                )
+                db.add(
+                    Finding(
+                        email_id=email.id,
+                        project_id=project.id if project else None,
+                        source="projektkoll",
+                        text=(
+                            f"Skickad till Projektkoll: {outcome.get('imported', 0)} ny(a), "
+                            f"{outcome.get('duplicates', 0)} dubblett(er), {outcome.get('failed', 0)} fel."
+                        ),
+                        why="Leverantörsfaktura vidarebefordrad till granskningskön.",
+                        severity=3 if not outcome.get("failed") else 1,
+                    )
+                )
+            except Exception as e:
+                log.error("Vidarebefordran till Projektkoll misslyckades (%s): %s", subject, e)
+                db.add(
+                    Finding(
+                        email_id=email.id,
+                        project_id=project.id if project else None,
+                        source="projektkoll",
+                        text=f"Kunde INTE skickas till Projektkoll: {e}",
+                        why="Importera fakturan manuellt, eller kör om extraktionsskriptet — dubbletter stoppas.",
+                        severity=1,
+                    )
+                )
 
     # Åtgärd mot Outlook — endast utanför shadow mode
     if not settings.shadow_mode and category:

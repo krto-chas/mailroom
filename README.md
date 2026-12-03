@@ -68,6 +68,46 @@ då sätts Outlook-kategorier (`MR/<kategori>`, `MR/<projekt>`) på nya mail.
 I Home Assistant: skapa en webhook-trigger `mailroom` och gör vad du vill
 med `{{ trigger.json.title }}` / `{{ trigger.json.message }}`.
 
+## 6. Projektkoll: leverantörsfakturor till granskningskön
+
+Mail som klassificeras som `leverantorsfaktura` kan vidarebefordras till
+Projektkolls intags-API (`POST /api/inbox/invoice`), som AI-tolkar PDF:en och
+lägger ett fakturautkast i granskningskön. Dubbletter stoppas där (SHA-256),
+så omkörningar är ofarliga. Mailen rörs aldrig; detta är oberoende av shadow mode.
+
+Aktiveras med fyra rader i `.env` (se `.env.example`): `PROJEKTKOLL_INBOX_URL`,
+`CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET` (Cloudflare Access service token,
+Zero Trust → Access → Service Auth; lägg en Service Auth-policy på
+Projektkoll-appen) samt `PROJEKTKOLL_INBOX_KEY` om `INBOX_API_KEY` är satt i
+Projektkoll. Utfallet syns som fynd på mailet i admin-vyn; misslyckad
+vidarebefordran ger severity 1 → notis.
+
+### Engångsextraktion: ikapp-bokföringen
+
+`mailroom.tools.extract_invoices` tömmer en brevlåda på PDF-bilagor för ett
+datumintervall och postar dem till intags-API:t (eller sparar till katalog):
+
+```bash
+# Delad postlåda (ekonomi@) på samma tenant — engångsinloggning med utökat scope först:
+docker compose run --rm worker python -m mailroom.graph.auth --shared
+# Titta först:
+docker compose run --rm worker python -m mailroom.tools.extract_invoices \
+  --mailbox ekonomi@krasab.se --year 2026 --dry-run
+# Skicka:
+docker compose run --rm worker python -m mailroom.tools.extract_invoices \
+  --mailbox ekonomi@krasab.se --year 2026 --post
+```
+
+Är ekonomi@ ett eget konto (inte delad postlåda): logga in som det kontot mot
+en egen token-cache och kör utan `--mailbox`:
+
+```bash
+docker compose run --rm -e MS_TOKEN_CACHE=/data/token_cache_ekonomi.json worker \
+  python -m mailroom.graph.auth
+docker compose run --rm -e MS_TOKEN_CACHE=/data/token_cache_ekonomi.json worker \
+  python -m mailroom.tools.extract_invoices --year 2026 --post
+```
+
 ## Arkitektur i korthet
 
 ```

@@ -15,6 +15,9 @@ import msal
 from mailroom.config import settings
 
 SCOPES = ["Mail.Read", "Mail.ReadWrite"]  # ReadWrite krävs för kategorier/flytt (utanför shadow mode)
+# För delade brevlådor (t.ex. ekonomi@ som delad postlåda på samma tenant).
+# Kräver en ny device code-inloggning första gången: python -m mailroom.graph.auth --shared
+SHARED_SCOPES = [*SCOPES, "Mail.Read.Shared"]
 
 
 def _cache() -> msal.SerializableTokenCache:
@@ -42,23 +45,25 @@ def _app() -> msal.PublicClientApplication:
     )
 
 
-def acquire_token() -> str:
+def acquire_token(shared: bool = False) -> str:
     """Hämta access token tyst (refresh vid behov). Kastar RuntimeError om
     interaktiv inloggning krävs — kör då device code-flödet nedan."""
+    scopes = SHARED_SCOPES if shared else SCOPES
     app = _app()
     accounts = app.get_accounts()
     if accounts:
-        result = app.acquire_token_silent(SCOPES, account=accounts[0])
+        result = app.acquire_token_silent(scopes, account=accounts[0])
         if result and "access_token" in result:
             return str(result["access_token"])
     raise RuntimeError(
         "Ingen giltig token i cachen. Kör: python -m mailroom.graph.auth"
+        + (" --shared" if shared else "")
     )
 
 
-def device_code_login() -> None:
+def device_code_login(shared: bool = False) -> None:
     app = _app()
-    flow = app.initiate_device_flow(scopes=SCOPES)
+    flow = app.initiate_device_flow(scopes=SHARED_SCOPES if shared else SCOPES)
     if "user_code" not in flow:
         raise RuntimeError(f"Kunde inte starta device flow: {flow}")
     print(flow["message"], flush=True)  # "Gå till ... och ange koden ..."
@@ -70,7 +75,7 @@ def device_code_login() -> None:
 
 if __name__ == "__main__":
     try:
-        device_code_login()
+        device_code_login(shared="--shared" in sys.argv)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         sys.exit(1)
