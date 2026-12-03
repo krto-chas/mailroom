@@ -7,6 +7,7 @@ robust mot omstarter — inga webhooks behövs i v0.1.
 from __future__ import annotations
 
 import base64
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -22,11 +23,16 @@ SELECT = (
 )
 
 
-def _client() -> httpx.Client:
+def _client(shared: bool = False) -> httpx.Client:
     return httpx.Client(
-        headers={"Authorization": f"Bearer {acquire_token()}"},
+        headers={"Authorization": f"Bearer {acquire_token(shared=shared)}"},
         timeout=60,
     )
+
+
+def _base(mailbox: str | None) -> str:
+    """Rot för anropen: egen brevlåda (/me) eller en delad (/users/{adress})."""
+    return f"{GRAPH}/users/{mailbox}" if mailbox else f"{GRAPH}/me"
 
 
 def fetch_delta(delta_link: str | None) -> tuple[list[dict[str, Any]], str]:
@@ -49,12 +55,12 @@ def fetch_delta(delta_link: str | None) -> tuple[list[dict[str, Any]], str]:
             return messages, data["@odata.deltaLink"]
 
 
-def fetch_attachments(message_id: str) -> list[dict[str, Any]]:
+def fetch_attachments(message_id: str, mailbox: str | None = None) -> list[dict[str, Any]]:
     """Lista bilagor med metadata + innehåll (base64) för fileAttachment."""
     max_bytes = settings.max_attachment_mb * 1024 * 1024
     out: list[dict[str, Any]] = []
-    with _client() as c:
-        r = c.get(f"{GRAPH}/me/messages/{message_id}/attachments")
+    with _client(shared=bool(mailbox)) as c:
+        r = c.get(f"{_base(mailbox)}/messages/{message_id}/attachments")
         r.raise_for_status()
         for a in r.json().get("value", []):
             if a.get("@odata.type") != "#microsoft.graph.fileAttachment":
@@ -71,6 +77,35 @@ def fetch_attachments(message_id: str) -> list[dict[str, Any]]:
                 }
             )
     return out
+
+
+def iter_messages_with_attachments(
+    mailbox: str | None,
+    since_iso: str,
+    until_iso: str,
+    folder: str = "inbox",
+) -> Iterator[dict[str, Any]]:
+    """Gå igenom alla mail med bilagor i ett datumintervall (för extraktionsskriptet).
+
+    Yield:ar ett meddelande i taget, äldst först, så att skriptet kan avbrytas
+    och köras om — dubbletterna stoppas ändå av Projektkoll.
+    """
+    select = "id,subject,from,receivedDateTime,hasAttachments"
+    flt = (
+        f"receivedDateTime ge {since_iso} and receivedDateTime lt {until_iso}"
+        " and hasAttachments eq true"
+    )
+    url = (
+        f"{_base(mailbox)}/mailFolders/{folder}/messages"
+        f"?$select={select}&$filter={flt}&$orderby=receivedDateTime asc&$top=50"
+    )
+    with _client(shared=bool(mailbox)) as c:
+        while url:
+            r = c.get(url)
+            r.raise_for_status()
+            data = r.json()
+            yield from data.get("value", [])
+            url = data.get("@odata.nextLink")
 
 
 # --- Åtgärder tillbaka mot Outlook (körs ALDRIG i shadow mode) ---

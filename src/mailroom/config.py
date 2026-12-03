@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     ntfy_url: str | None = None            # t.ex. https://ntfy.sh/ditt-hemliga-topic
     ha_webhook_url: str | None = None      # Home Assistant webhook, t.ex. http://ha:8123/api/webhook/mailroom
 
+    # --- Projektkoll: intags-API för leverantörsfakturor ---
+    # Utan URL är vidarebefordran avstängd. Se README, avsnittet "Projektkoll".
+    projektkoll_inbox_url: str | None = None   # https://projektkoll.example.se/api/inbox/invoice
+    cf_access_client_id: str | None = None     # Cloudflare Access service token
+    cf_access_client_secret: str | None = None
+    projektkoll_inbox_key: str | None = None   # X-Inbox-Key, om INBOX_API_KEY är satt i Projektkoll
+
     # --- Din profil (används i prompten) ---
     user_role: str = (
         "Ventilationsprojektör/besiktningsman med eget bolag. "
