@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     ntfy_url: str | None = None            # t.ex. https://ntfy.sh/ditt-hemliga-topic
     ha_webhook_url: str | None = None      # Home Assistant webhook, t.ex. http://ha:8123/api/webhook/mailroom
 
+    # --- Fler bevakade brevlådor ---
+    # Kommaseparerade adresser utöver den inloggade inkorgen, t.ex. ekonomi@krasab.se.
+    # Kräver Full access-delegering till brevlådan och en inloggning med utökat
+    # scope: python -m mailroom.graph.auth --shared
+    watch_mailboxes: str = ""
+
     # --- Projektkoll: intags-API för leverantörsfakturor ---
     # Utan URL är vidarebefordran avstängd. Se README, avsnittet "Projektkoll".
     projektkoll_inbox_url: str | None = None   # https://projektkoll.example.se/api/inbox/invoice

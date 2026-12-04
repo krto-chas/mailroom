@@ -45,9 +45,24 @@ def _pdf_text(content: bytes) -> str:
 
 
 def run_once() -> None:
+    """Kör en pollcykel för huvudinkorgen och varje extra bevakad brevlåda
+    (WATCH_MAILBOXES). Brevlådorna är oberoende — fel i en stoppar inte nästa."""
+    mailboxes: list[str | None] = [None] + [
+        m.strip() for m in settings.watch_mailboxes.split(",") if m.strip()
+    ]
+    for mailbox in mailboxes:
+        try:
+            _run_mailbox(mailbox)
+        except Exception as e:
+            log.error("Pollcykeln för %s misslyckades: %s", mailbox or "huvudinkorgen", e)
+
+
+def _run_mailbox(mailbox: str | None) -> None:
+    # Huvudinkorgen behåller sin ursprungliga delta-nyckel; extra brevlådor får egna.
+    delta_key = DELTA_KEY if mailbox is None else f"{DELTA_KEY}:{mailbox}"
     with get_session() as db:
-        state = db.get(KVState, DELTA_KEY)
-        messages, new_delta = graph.fetch_delta(state.value if state else None)
+        state = db.get(KVState, delta_key)
+        messages, new_delta = graph.fetch_delta(state.value if state else None, mailbox)
 
         projects = [
             {
@@ -77,21 +92,21 @@ def run_once() -> None:
             if db.scalar(select(Email).where(Email.graph_id == msg["id"])):
                 continue  # redan behandlat
 
-            _process_message(db, msg, projects, corrections)
+            _process_message(db, msg, projects, corrections, mailbox)
 
         if state:
             state.value = new_delta
         else:
-            db.add(KVState(key=DELTA_KEY, value=new_delta))
+            db.add(KVState(key=delta_key, value=new_delta))
         db.commit()
 
 
-def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict]) -> None:
+def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict], mailbox: str | None = None) -> None:
     sender = (msg.get("from") or {}).get("emailAddress", {}).get("address", "okänd")
     subject = msg.get("subject") or ""
     body = (msg.get("body") or {}).get("content", "") or msg.get("bodyPreview", "")
 
-    attachments = graph.fetch_attachments(msg["id"]) if msg.get("hasAttachments") else []
+    attachments = graph.fetch_attachments(msg["id"], mailbox=mailbox) if msg.get("hasAttachments") else []
     att_names = [a["name"] for a in attachments]
 
     try:
@@ -229,8 +244,9 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
                     )
                 )
 
-    # Åtgärd mot Outlook — endast utanför shadow mode
-    if not settings.shadow_mode and category:
+    # Åtgärd mot Outlook — endast utanför shadow mode, och endast huvudinkorgen
+    # (extra brevlådor bevakas läsande; kategorisering där kräver ReadWrite.Shared).
+    if not settings.shadow_mode and category and mailbox is None:
         try:
             cats = [f"MR/{category.value}"]
             if project:

@@ -35,17 +35,17 @@ def _base(mailbox: str | None) -> str:
     return f"{GRAPH}/users/{mailbox}" if mailbox else f"{GRAPH}/me"
 
 
-def fetch_delta(delta_link: str | None) -> tuple[list[dict[str, Any]], str]:
-    """Hämta nya/ändrade mail i inkorgen. Returnerar (messages, ny deltaLink)."""
+def fetch_delta(delta_link: str | None, mailbox: str | None = None) -> tuple[list[dict[str, Any]], str]:
+    """Hämta nya/ändrade mail i en inkorg (egen eller delegerad). Returnerar (messages, ny deltaLink)."""
     url = delta_link or (
-        f"{GRAPH}/me/mailFolders/inbox/messages/delta?$select={SELECT}&$top=50"
+        f"{_base(mailbox)}/mailFolders/inbox/messages/delta?$select={SELECT}&$top=50"
     )
     messages: list[dict[str, Any]] = []
-    with _client() as c:
+    with _client(shared=bool(mailbox)) as c:
         while True:
             r = c.get(url)
             if r.status_code == 410:  # deltaLink utgången → börja om från scratch
-                return fetch_delta(None)
+                return fetch_delta(None, mailbox)
             r.raise_for_status()
             data = r.json()
             messages.extend(data.get("value", []))

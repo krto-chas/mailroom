@@ -82,6 +82,22 @@ Projektkoll-appen) samt `PROJEKTKOLL_INBOX_KEY` om `INBOX_API_KEY` är satt i
 Projektkoll. Utfallet syns som fynd på mailet i admin-vyn; misslyckad
 vidarebefordran ger severity 1 → notis.
 
+### Bevaka fler brevlådor live (t.ex. ekonomi@)
+
+Mailroom kan bevaka fler inkorgar än den inloggade — klassificering och
+Projektkoll-vidarebefordran fungerar likadant där, men brevlådorna rörs aldrig
+(ingen kategorisering utanför huvudinkorgen):
+
+1. Ge ditt konto **Full access** till brevlådan: Exchange admin → postlådan →
+   Delegering → Läs och hantera → lägg till ditt konto. (Kan ta upp till en
+   timme att slå igenom.)
+2. Engångsinloggning med utökat scope: `docker compose run --rm worker python -m mailroom.graph.auth --shared`
+3. I `.env`: `WATCH_MAILBOXES=ekonomi@krasab.se` (kommaseparera flera), sedan
+   `docker compose up -d`.
+
+Varje brevlåda har eget delta-läge, så första cykeln läser hela inkorgen —
+redan importerade fakturor stoppas som dubbletter av Projektkoll.
+
 ### Engångsextraktion: ikapp-bokföringen
 
 `mailroom.tools.extract_invoices` tömmer en brevlåda på PDF-bilagor för ett
