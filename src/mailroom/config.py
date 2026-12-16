@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     cf_access_client_id: str | None = None     # Cloudflare Access service token
     cf_access_client_secret: str | None = None
     projektkoll_inbox_key: str | None = None   # X-Inbox-Key, om INBOX_API_KEY är satt i Projektkoll
+    # Protokollintaget härleds ur inbox-URL:en (/invoice → /protokoll); sätt bara
+    # denna om protokollen ska till en annan adress.
+    projektkoll_protokoll_url: str | None = None
 
     # --- Din profil (används i prompten) ---
     user_role: str = (

@@ -22,7 +22,7 @@ from mailroom.db.models import (
     Project,
 )
 from mailroom.db.session import get_session
-from mailroom.forward import forward_invoices, forwarding_enabled
+from mailroom.forward import forward_invoices, forward_protocols, forwarding_enabled
 from mailroom.graph import client as graph
 from mailroom.notify import notify
 
@@ -240,6 +240,46 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
                         source="projektkoll",
                         text=f"Kunde INTE skickas till Projektkoll: {e}",
                         why="Importera fakturan manuellt, eller kör om extraktionsskriptet — dubbletter stoppas.",
+                        severity=1,
+                    )
+                )
+
+    # Byggmötesprotokoll: till Projektkolls bevakningsintag — AI-analysen där
+    # fångar ÄTA-kandidater, frister (t.ex. slutfaktureringsfönster) och
+    # åtgärdspunkter, som hamnar i Att göra tills de hanteras.
+    if category == Category.motesprotokoll and forwarding_enabled():
+        pdfs = [
+            (a["name"], a["content"])
+            for a in attachments
+            if a.get("content") and a["name"].lower().endswith(".pdf")
+        ]
+        if pdfs:
+            try:
+                outcome = forward_protocols(pdfs, sender=sender, subject=subject)
+                points = sum(int(r.get("items", 0)) for r in outcome.get("results", []))
+                db.add(
+                    Finding(
+                        email_id=email.id,
+                        project_id=project.id if project else None,
+                        source="projektkoll",
+                        text=(
+                            f"Protokoll till Bevakningar: {outcome.get('imported', 0)} ny(a) "
+                            f"({points} punkter), {outcome.get('duplicates', 0)} dubblett(er), "
+                            f"{outcome.get('failed', 0)} fel."
+                        ),
+                        why="Byggmötesprotokoll analyserat — granska punkterna under Bevakningar i Projektkoll.",
+                        severity=2 if not outcome.get("failed") else 1,
+                    )
+                )
+            except Exception as e:
+                log.error("Protokoll till Projektkoll misslyckades (%s): %s", subject, e)
+                db.add(
+                    Finding(
+                        email_id=email.id,
+                        project_id=project.id if project else None,
+                        source="projektkoll",
+                        text=f"Protokollet kunde INTE skickas till Projektkoll: {e}",
+                        why="Läs in protokollet för hand under Bevakningar — dubbletter stoppas.",
                         severity=1,
                     )
                 )

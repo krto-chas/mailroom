@@ -35,6 +35,37 @@ def _headers() -> dict[str, str]:
     return headers
 
 
+def _protokoll_url() -> str:
+    """Protokollintaget: explicit PROJEKTKOLL_PROTOKOLL_URL, annars härlett ur inbox-URL:en."""
+    if settings.projektkoll_protokoll_url:
+        return settings.projektkoll_protokoll_url
+    if not settings.projektkoll_inbox_url:
+        raise RuntimeError("PROJEKTKOLL_INBOX_URL är inte satt")
+    return settings.projektkoll_inbox_url.replace("/inbox/invoice", "/inbox/protokoll")
+
+
+def forward_protocols(
+    pdfs: list[tuple[str, bytes]],
+    *,
+    sender: str = "",
+    subject: str = "",
+) -> dict[str, Any]:
+    """Skicka byggmötesprotokoll till Projektkolls bevakningsintag.
+    AI-analysen där tar fram ÄTA-kandidater, frister och åtgärdspunkter;
+    dubblettskyddet (SHA-256) ligger i Projektkoll så omkörningar är ofarliga."""
+    files = [("pdf", (name, content, "application/pdf")) for name, content in pdfs]
+    data = {k: v for k, v in (("sender", sender), ("subject", subject)) if v}
+    with httpx.Client(timeout=180) as c:  # analysen tar en stund per protokoll
+        r = c.post(_protokoll_url(), headers=_headers(), files=files, data=data)
+        r.raise_for_status()
+        result: dict[str, Any] = r.json()
+    log.info(
+        "Projektkoll tog emot %d protokoll: %d nya, %d dubbletter, %d fel",
+        len(pdfs), result.get("imported", 0), result.get("duplicates", 0), result.get("failed", 0),
+    )
+    return result
+
+
 def forward_invoices(
     pdfs: list[tuple[str, bytes]],
     *,

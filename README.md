@@ -68,6 +68,15 @@ då sätts Outlook-kategorier (`MR/<kategori>`, `MR/<projekt>`) på nya mail.
 I Home Assistant: skapa en webhook-trigger `mailroom` och gör vad du vill
 med `{{ trigger.json.title }}` / `{{ trigger.json.message }}`.
 
+## 5b. Projektkoll: byggmötesprotokoll till Bevakningar
+
+Mail som klassificeras som `motesprotokoll` skickas med samma mekanism till
+`POST /api/inbox/protokoll` (härleds automatiskt ur `PROJEKTKOLL_INBOX_URL`;
+sätt `PROJEKTKOLL_PROTOKOLL_URL` bara om adressen avviker). Projektkoll
+AI-analyserar protokollet — ÄTA-kandidater för ventilation, frister som binder
+UE (slutfakturering, besiktningar, ÄTA-anmälan) och åtgärdspunkter — och lägger
+punkterna under Bevakningar/Att göra. Dubbletter stoppas på filinnehållet.
+
 ## 6. Projektkoll: leverantörsfakturor till granskningskön
 
 Mail som klassificeras som `leverantorsfaktura` kan vidarebefordras till
