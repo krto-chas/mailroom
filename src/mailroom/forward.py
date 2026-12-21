@@ -90,3 +90,27 @@ def forward_invoices(
         len(pdfs), result.get("imported", 0), result.get("duplicates", 0), result.get("failed", 0),
     )
     return result
+
+
+def _mail_url() -> str:
+    """Projektmailintaget: härlett ur inbox-URL:en (/invoice -> /mail)."""
+    if not settings.projektkoll_inbox_url:
+        raise RuntimeError("PROJEKTKOLL_INBOX_URL är inte satt")
+    return settings.projektkoll_inbox_url.replace("/inbox/invoice", "/inbox/mail")
+
+
+def forward_project_mail(payload: dict[str, Any]) -> dict[str, Any]:
+    """Skicka ett projektrelaterat mails metadata + textutdrag till Projektkolls
+    konversationslogg. Originalet rörs inte; dubblettskyddet (messageId) ligger i
+    Projektkoll så omkörningar är ofarliga. Matchar inget projekt entydigt hamnar
+    mailet i Projektkolls manuella kopplingskö."""
+    with httpx.Client(timeout=30) as c:
+        r = c.post(_mail_url(), headers={**_headers(), "Content-Type": "application/json"}, json=payload)
+        r.raise_for_status()
+        result: dict[str, Any] = r.json()
+    log.info(
+        "Projektkoll tog emot mail '%s': %s (projekt %s, %s)",
+        payload.get("subject", ""), result.get("status"), result.get("projectId") or "omatchat",
+        result.get("matchedBy") or "ingen matchning",
+    )
+    return result

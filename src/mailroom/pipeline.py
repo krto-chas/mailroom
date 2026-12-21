@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import html as html_lib
 import io
 import logging
+import re
 
 from sqlalchemy import select
 
@@ -22,7 +24,12 @@ from mailroom.db.models import (
     Project,
 )
 from mailroom.db.session import get_session
-from mailroom.forward import forward_invoices, forward_protocols, forwarding_enabled
+from mailroom.forward import (
+    forward_invoices,
+    forward_project_mail,
+    forward_protocols,
+    forwarding_enabled,
+)
 from mailroom.graph import client as graph
 from mailroom.notify import notify
 
@@ -101,6 +108,19 @@ def _run_mailbox(mailbox: str | None) -> None:
         db.commit()
 
 
+def _plain_excerpt(msg: dict, limit: int = 3500) -> str:
+    """Textutdrag för konversationsloggen: hela bodyPreview plus avtaggad
+    HTML-kropp när den finns — Graphs bodyPreview är bara ~255 tecken."""
+    body = (msg.get("body") or {}).get("content", "") or ""
+    if (msg.get("body") or {}).get("contentType", "").lower() == "html":
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body, flags=re.DOTALL | re.IGNORECASE)
+        body = re.sub(r"<[^>]+>", " ", body)
+        body = html_lib.unescape(body)
+    body = re.sub(r"[ \t\r]+", " ", body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    return (body or msg.get("bodyPreview", ""))[:limit]
+
+
 def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict], mailbox: str | None = None) -> None:
     sender = (msg.get("from") or {}).get("emailAddress", {}).get("address", "okänd")
     subject = msg.get("subject") or ""
@@ -143,7 +163,7 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
         priority=result.get("priority"),
         summary=result.get("summary", ""),
         project=project,
-        classified_at=dt.datetime.now(dt.timezone.utc),
+        classified_at=dt.datetime.now(dt.UTC),
         llm_raw=result or None,
         action_taken="shadow" if settings.shadow_mode else "none",
     )
@@ -283,6 +303,29 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
                         severity=1,
                     )
                 )
+
+    # Projektrelaterade mail: metadata + textutdrag till Projektkolls
+    # konversationslogg (oberoende av shadow mode — mailen rörs inte, och
+    # dubblettskyddet på messageId ligger i Projektkoll). Matchar Projektkoll
+    # inget projekt entydigt hamnar mailet i den manuella kopplingskön där.
+    if category in (Category.projektinfo, Category.motesprotokoll, Category.forfragan) and forwarding_enabled():
+        try:
+            forward_project_mail({
+                "messageId": msg.get("internetMessageId") or msg["id"],
+                "fromAddress": sender,
+                "fromName": (msg.get("from") or {}).get("emailAddress", {}).get("name", ""),
+                "subject": subject,
+                "receivedAt": msg.get("receivedDateTime", ""),
+                "bodyPreview": _plain_excerpt(msg),
+                "webLink": msg.get("webLink", ""),
+                "mailroomProject": slug or "",
+                "category": category.value,
+                "direction": "IN",
+            })
+        except Exception as e:
+            # Konversationsloggen är trevnad, inte kritik — fel får aldrig
+            # stoppa klassificeringen. Omkörningar är ofarliga (dubblettskydd).
+            log.error("Projektmail till Projektkoll misslyckades (%s): %s", subject, e)
 
     # Åtgärd mot Outlook — endast utanför shadow mode, och endast huvudinkorgen
     # (extra brevlådor bevakas läsande; kategorisering där kräver ReadWrite.Shared).

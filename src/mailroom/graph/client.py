@@ -19,7 +19,7 @@ GRAPH = "https://graph.microsoft.com/v1.0"
 
 SELECT = (
     "id,subject,from,receivedDateTime,bodyPreview,body,hasAttachments,"
-    "conversationId,internetMessageId,categories,parentFolderId"
+    "conversationId,internetMessageId,categories,parentFolderId,webLink"
 )
 
 
