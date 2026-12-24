@@ -13,6 +13,7 @@ import re
 
 from sqlalchemy import select
 
+from mailroom.classify.calendar import extract_event_proposal
 from mailroom.classify.classifier import analyze_document, classify_email
 from mailroom.config import settings
 from mailroom.db.models import (
@@ -326,6 +327,51 @@ def _process_message(db, msg: dict, projects: list[dict], corrections: list[dict
             # Konversationsloggen är trevnad, inte kritik — fel får aldrig
             # stoppa klassificeringen. Omkörningar är ofarliga (dubblettskydd).
             log.error("Projektmail till Projektkoll misslyckades (%s): %s", subject, e)
+
+    # Kalenderförslag: konkreta mötes-/besökstider blir preliminära [Förslag]-
+    # händelser i den egna kalendern (radera = avböj). Egen flagga, oberoende av
+    # shadow mode (mailen rörs inte). Riktiga Outlook-inbjudningar hoppas över —
+    # dem hanterar Outlook själv. Fel får aldrig stoppa klassificeringen.
+    if (
+        settings.calendar_suggest
+        and mailbox is None
+        and not msg.get("meetingMessageType")
+    ):
+        try:
+            received = dt.datetime.fromisoformat(msg["receivedDateTime"])
+            proposal = extract_event_proposal(
+                sender=sender,
+                subject=subject,
+                body=_plain_excerpt(msg, limit=settings.max_body_chars),
+                received_at=received,
+            )
+            if proposal:
+                link = msg.get("webLink") or ""
+                body_html = (
+                    f"<p><b>Förslag från mailroom</b> — {html_lib.escape(proposal['reason'])}</p>"
+                    f"<p>Ur mail från {html_lib.escape(sender)}: "
+                    f"<a href=\"{html_lib.escape(link)}\">{html_lib.escape(subject)}</a></p>"
+                    f"<p>Behåll eller justera för att bekräfta — radera för att avböja.</p>"
+                )
+                graph.create_tentative_event(
+                    subject=f"[Förslag] {proposal['title']}",
+                    start_local_iso=proposal["start"].isoformat(),
+                    end_local_iso=proposal["end"].isoformat(),
+                    body_html=body_html,
+                    location=proposal["location"],
+                )
+                db.add(
+                    Finding(
+                        email_id=email.id,
+                        project_id=project.id if project else None,
+                        source="kalender",
+                        text=f"Kalenderförslag: {proposal['title']} {proposal['start']:%Y-%m-%d %H:%M}",
+                        why="Preliminär händelse ligger i kalendern — radera den för att avböja.",
+                        severity=3,
+                    )
+                )
+        except Exception as e:
+            log.error("Kalenderförslaget misslyckades (%s): %s", subject, e)
 
     # Åtgärd mot Outlook — endast utanför shadow mode, och endast huvudinkorgen
     # (extra brevlådor bevakas läsande; kategorisering där kräver ReadWrite.Shared).

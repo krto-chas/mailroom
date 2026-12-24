@@ -19,7 +19,7 @@ GRAPH = "https://graph.microsoft.com/v1.0"
 
 SELECT = (
     "id,subject,from,receivedDateTime,bodyPreview,body,hasAttachments,"
-    "conversationId,internetMessageId,categories,parentFolderId,webLink"
+    "conversationId,internetMessageId,categories,parentFolderId,webLink,meetingMessageType"
 )
 
 
@@ -142,3 +142,35 @@ def move_message(message_id: str, folder_id: str) -> None:
             json={"destinationId": folder_id},
         )
         r.raise_for_status()
+
+
+def create_tentative_event(
+    *,
+    subject: str,
+    start_local_iso: str,
+    end_local_iso: str,
+    body_html: str,
+    location: str | None = None,
+    timezone: str = "W. Europe Standard Time",
+) -> str:
+    """Skapa en preliminär kalenderhändelse i den egna kalendern (/me).
+
+    showAs=tentative + [Förslag]-prefix i ämnet är hela gränssnittet:
+    användaren bekräftar genom att behålla/justera och avböjer genom att
+    radera. Inga deltagare bjuds in — händelsen är privat tills användaren
+    själv gör något av den. Returnerar händelsens id.
+    """
+    payload: dict[str, Any] = {
+        "subject": subject,
+        "body": {"contentType": "HTML", "content": body_html},
+        "start": {"dateTime": start_local_iso, "timeZone": timezone},
+        "end": {"dateTime": end_local_iso, "timeZone": timezone},
+        "showAs": "tentative",
+        "categories": ["MR/förslag"],
+    }
+    if location:
+        payload["location"] = {"displayName": location}
+    with _client() as c:
+        r = c.post(f"{GRAPH}/me/events", json=payload)
+        r.raise_for_status()
+        return r.json()["id"]

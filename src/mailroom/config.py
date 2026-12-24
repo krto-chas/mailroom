@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     max_body_chars: int = 6000
     max_attachment_mb: int = 15
 
+    # --- Kalenderförslag ---
+    # True = konkreta mötes-/besökstider i mail blir preliminära [Förslag]-
+    # händelser i Outlook-kalendern (radera = avböj). Oberoende av shadow_mode:
+    # mailen rörs inte, kalendern är en egen yta. Kräver Calendars.ReadWrite
+    # (ny device code-inloggning efter uppgraderingen).
+    calendar_suggest: bool = False
+
     # --- Notiser ---
     ntfy_url: str | None = None            # t.ex. https://ntfy.sh/ditt-hemliga-topic
     ha_webhook_url: str | None = None      # Home Assistant webhook, t.ex. http://ha:8123/api/webhook/mailroom

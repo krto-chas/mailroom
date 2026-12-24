@@ -14,7 +14,7 @@ import msal
 
 from mailroom.config import settings
 
-SCOPES = ["Mail.Read", "Mail.ReadWrite"]  # ReadWrite krävs för kategorier/flytt (utanför shadow mode)
+SCOPES = ["Mail.Read", "Mail.ReadWrite", "Calendars.ReadWrite"]  # Mail.ReadWrite: kategorier/flytt; Calendars: kalenderförslagen (ny inloggning krävs när scopet läggs till)
 # För delade brevlådor (t.ex. ekonomi@ som delad postlåda på samma tenant).
 # Kräver en ny device code-inloggning första gången: python -m mailroom.graph.auth --shared
 SHARED_SCOPES = [*SCOPES, "Mail.Read.Shared"]
