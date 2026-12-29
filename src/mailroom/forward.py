@@ -114,3 +114,19 @@ def forward_project_mail(payload: dict[str, Any]) -> dict[str, Any]:
         result.get("matchedBy") or "ingen matchning",
     )
     return result
+
+
+def send_heartbeat() -> None:
+    """Livstecken till Projektkoll efter en helt lyckad pollcykel (alla
+    brevlådor). Projektkoll larmar i Att hantera när livstecknen uteblir —
+    så att ett tyst stopp (tokenfel, nätverk, krasch) syns inom en timme i
+    stället för att upptäckas dagar senare. Fel här loggas bara: hjärtslaget
+    får aldrig fälla pipelinen."""
+    if not settings.projektkoll_inbox_url:
+        return
+    url = settings.projektkoll_inbox_url.replace("/api/inbox/invoice", "/api/inbox/heartbeat")
+    try:
+        with httpx.Client(timeout=15) as c:
+            c.post(url, headers=_headers()).raise_for_status()
+    except Exception as e:
+        log.warning("Heartbeat till Projektkoll misslyckades: %s", e)

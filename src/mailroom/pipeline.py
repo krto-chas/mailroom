@@ -13,6 +13,7 @@ import re
 
 from sqlalchemy import select
 
+from mailroom import forward
 from mailroom.classify.calendar import extract_event_proposal
 from mailroom.classify.classifier import analyze_document, classify_email
 from mailroom.config import settings
@@ -58,11 +59,17 @@ def run_once() -> None:
     mailboxes: list[str | None] = [None] + [
         m.strip() for m in settings.watch_mailboxes.split(",") if m.strip()
     ]
+    alla_lyckades = True
     for mailbox in mailboxes:
         try:
             _run_mailbox(mailbox)
         except Exception as e:
+            alla_lyckades = False
             log.error("Pollcykeln för %s misslyckades: %s", mailbox or "huvudinkorgen", e)
+    # Livstecken bara när ALLA brevlådor gått igenom — en halvdöd pipeline
+    # (t.ex. tokenfel på ekonomilådan) ska utebli och utlösa larmet.
+    if alla_lyckades:
+        forward.send_heartbeat()
 
 
 def _run_mailbox(mailbox: str | None) -> None:
