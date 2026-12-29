@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # mailen rörs inte, kalendern är en egen yta. Kräver Calendars.ReadWrite
     # (ny device code-inloggning efter uppgraderingen).
     calendar_suggest: bool = False
+    # Fakturautskicken: skicka Projektkolls köade kundfakturor som ekonomi@.
+    # Avstängt förval — kräver Mail.Send(.Shared)-scopen (ny device code-
+    # inloggning) och slås på medvetet med INVOICE_SEND=true.
+    invoice_send: bool = False
+    invoice_send_mailbox: str = "ekonomi@krasab.se"
 
     # --- Notiser ---
     ntfy_url: str | None = None            # t.ex. https://ntfy.sh/ditt-hemliga-topic

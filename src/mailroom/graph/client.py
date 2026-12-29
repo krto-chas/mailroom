@@ -174,3 +174,37 @@ def create_tentative_event(
         r = c.post(f"{GRAPH}/me/events", json=payload)
         r.raise_for_status()
         return r.json()["id"]
+
+
+def send_mail_as(
+    mailbox: str,
+    *,
+    to: str,
+    subject: str,
+    body: str,
+    attachment_name: str,
+    attachment_bytes: bytes,
+) -> None:
+    """Skicka ett mail SOM en delad brevlåda (fakturautskicken går som
+    ekonomi@) med en PDF bifogad. saveToSentItems gör att utskicket syns i
+    brevlådans Skickat — spårbarheten bor i Outlook precis som vanlig post.
+    Kräver Mail.Send + Mail.Send.Shared (device code-inloggningarna om)."""
+    import base64
+
+    payload = {
+        "message": {
+            "subject": subject[:250],
+            "body": {"contentType": "text", "content": body},
+            "toRecipients": [{"emailAddress": {"address": to}}],
+            "attachments": [{
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "name": attachment_name,
+                "contentType": "application/pdf",
+                "contentBytes": base64.b64encode(attachment_bytes).decode(),
+            }],
+        },
+        "saveToSentItems": True,
+    }
+    with _client(shared=True) as c:
+        r = c.post(f"{GRAPH}/users/{mailbox}/sendMail", json=payload)
+        r.raise_for_status()

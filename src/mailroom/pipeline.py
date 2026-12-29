@@ -67,10 +67,41 @@ def run_once() -> None:
         except Exception as e:
             alla_lyckades = False
             log.error("Pollcykeln för %s misslyckades: %s", mailbox or "huvudinkorgen", e)
+    _process_outbox()
     # Livstecken bara när ALLA brevlådor gått igenom — en halvdöd pipeline
     # (t.ex. tokenfel på ekonomilådan) ska utebli och utlösa larmet.
     if alla_lyckades:
         forward.send_heartbeat()
+
+
+def _process_outbox() -> None:
+    """Fakturautskicken: hämta Projektkolls kö, maila varje faktura som
+    ekonomi@ med PDF:en bifogad och kvittera utfallet tillbaka. Stoffe har
+    redan tryckt på Skicka i Projektkoll — det här är bara transporten.
+    Fel kvitteras per faktura (failed) så de syns på fakturasidan; ett fel
+    stoppar inte resten av kön, och ingenting här fäller pollcykeln."""
+    if not settings.invoice_send:
+        return
+    for item in forward.fetch_outbox():
+        item_id = str(item.get("id") or "")
+        try:
+            pdf = forward.fetch_invoice_pdf(str(item["pdfPath"]))
+            graph.send_mail_as(
+                settings.invoice_send_mailbox,
+                to=str(item["to"]),
+                subject=str(item["subject"]),
+                body=str(item["body"]),
+                attachment_name=str(item.get("filename") or "Faktura.pdf"),
+                attachment_bytes=pdf,
+            )
+            forward.report_outbox(item_id, outcome="sent")
+            log.info("Faktura skickad till %s (%s)", item.get("to"), item.get("subject"))
+        except Exception as e:  # noqa: BLE001 — per-fakturafel kvitteras och stoppar inte kön
+            log.error("Fakturautskicket misslyckades (%s): %s", item.get("subject"), e)
+            try:
+                forward.report_outbox(item_id, outcome="failed", error=str(e))
+            except Exception as report_error:  # noqa: BLE001
+                log.error("Kvitteringen misslyckades också: %s", report_error)
 
 
 def _sync_projects() -> None:

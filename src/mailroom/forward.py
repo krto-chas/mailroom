@@ -149,3 +149,48 @@ def fetch_projects() -> list[dict] | None:
     except Exception as e:  # noqa: BLE001 — synken är trevnad, pipelinen går vidare
         log.warning("Projektsynk från Projektkoll misslyckades: %s", e)
         return None
+
+
+def _projektkoll_base() -> str | None:
+    if not settings.projektkoll_inbox_url:
+        return None
+    return settings.projektkoll_inbox_url.replace("/api/inbox/invoice", "")
+
+
+def fetch_outbox() -> list[dict]:
+    """Utskickskön: kundfakturor Stoffe köat i Projektkoll. Tom lista vid
+    fel — kön ligger kvar och plockas nästa cykel."""
+    base = _projektkoll_base()
+    if not base:
+        return []
+    try:
+        with httpx.Client(timeout=30) as c:
+            r = c.get(f"{base}/api/inbox/outbox", headers=_headers())
+            r.raise_for_status()
+            items = r.json().get("items")
+            return items if isinstance(items, list) else []
+    except Exception as e:  # noqa: BLE001 — kön är tålig, nästa cykel försöker igen
+        log.warning("Utskickskön gick inte att hämta: %s", e)
+        return []
+
+
+def fetch_invoice_pdf(pdf_path: str) -> bytes:
+    """PDF:en via fakturans vanliga route — skyddad av samma CF Access-vägg."""
+    base = _projektkoll_base()
+    if not base:
+        raise RuntimeError("PROJEKTKOLL_INBOX_URL är inte satt")
+    with httpx.Client(timeout=60) as c:
+        r = c.get(f"{base}{pdf_path}", headers=_headers())
+        r.raise_for_status()
+        return r.content
+
+
+def report_outbox(item_id: str, *, outcome: str, error: str = "") -> None:
+    base = _projektkoll_base()
+    if not base:
+        return
+    payload = {"id": item_id, "outcome": outcome}
+    if error:
+        payload["error"] = error[:300]
+    with httpx.Client(timeout=30) as c:
+        c.post(f"{base}/api/inbox/outbox", headers=_headers(), json=payload).raise_for_status()

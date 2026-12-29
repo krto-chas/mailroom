@@ -14,10 +14,10 @@ import msal
 
 from mailroom.config import settings
 
-SCOPES = ["Mail.Read", "Mail.ReadWrite", "Calendars.ReadWrite"]  # Mail.ReadWrite: kategorier/flytt; Calendars: kalenderförslagen (ny inloggning krävs när scopet läggs till)
+SCOPES = ["Mail.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"]  # Mail.ReadWrite: kategorier/flytt; Mail.Send: fakturautskicken; Calendars: kalenderförslagen (ny inloggning krävs när scopes läggs till)
 # För delade brevlådor (t.ex. ekonomi@ som delad postlåda på samma tenant).
 # Kräver en ny device code-inloggning första gången: python -m mailroom.graph.auth --shared
-SHARED_SCOPES = [*SCOPES, "Mail.Read.Shared"]
+SHARED_SCOPES = [*SCOPES, "Mail.Read.Shared", "Mail.Send.Shared"]  # Send.Shared: skicka som ekonomi@
 
 
 def _cache() -> msal.SerializableTokenCache:
