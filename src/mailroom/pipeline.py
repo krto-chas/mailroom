@@ -56,6 +56,7 @@ def _pdf_text(content: bytes) -> str:
 def run_once() -> None:
     """Kör en pollcykel för huvudinkorgen och varje extra bevakad brevlåda
     (WATCH_MAILBOXES). Brevlådorna är oberoende — fel i en stoppar inte nästa."""
+    _sync_projects()
     mailboxes: list[str | None] = [None] + [
         m.strip() for m in settings.watch_mailboxes.split(",") if m.strip()
     ]
@@ -70,6 +71,38 @@ def run_once() -> None:
     # (t.ex. tokenfel på ekonomilådan) ska utebli och utlösa larmet.
     if alla_lyckades:
         forward.send_heartbeat()
+
+
+def _sync_projects() -> None:
+    """Spegla Projektkolls projektregister (projektmastern) in i mailrooms:
+    pk-<nummer>-slugs skapas/uppdateras/avaktiveras efter Projektkolls aktiva
+    projekt, med nummer, namn och kundnamn som matchningsalias. Manuellt
+    upplagda projekt (slug utan pk-prefix) rörs aldrig."""
+    data = forward.fetch_projects()
+    if data is None:
+        return
+    incoming: dict[str, tuple[str, list[str]]] = {}
+    for p in data:
+        number = str(p.get("number") or "").strip()
+        name = str(p.get("name") or "").strip()
+        if not number or not name:
+            continue
+        customer = str(p.get("customer") or "").strip()
+        aliases = [a for a in dict.fromkeys([number, name, customer]) if a]
+        incoming[f"pk-{number}"] = (f"{number} {name}", aliases)
+    with get_session() as db:
+        rows = db.scalars(select(Project).where(Project.slug.like("pk-%"))).all()
+        by_slug = {r.slug: r for r in rows}
+        for slug, (name, aliases) in incoming.items():
+            row = by_slug.get(slug)
+            if row:
+                row.name, row.aliases, row.active = name, aliases, True
+            else:
+                db.add(Project(slug=slug, name=name, aliases=aliases))
+        for slug, row in by_slug.items():
+            if slug not in incoming and row.active:
+                row.active = False
+        db.commit()
 
 
 def _run_mailbox(mailbox: str | None) -> None:

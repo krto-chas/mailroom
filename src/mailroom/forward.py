@@ -130,3 +130,22 @@ def send_heartbeat() -> None:
             c.post(url, headers=_headers()).raise_for_status()
     except Exception as e:
         log.warning("Heartbeat till Projektkoll misslyckades: %s", e)
+
+
+def fetch_projects() -> list[dict] | None:
+    """Hämta projektregistret från Projektkoll (projektmastern) så mailroom
+    kan matcha mail mot nya projekt utan manuell inmatning. None = avstängt
+    eller misslyckat (loggas bara — synken får aldrig fälla pipelinen)."""
+    if not settings.projektkoll_inbox_url:
+        return None
+    url = settings.projektkoll_inbox_url.replace("/api/inbox/invoice", "/api/inbox/projects")
+    try:
+        with httpx.Client(timeout=30) as c:
+            r = c.get(url, headers=_headers())
+            r.raise_for_status()
+            data = r.json()
+            projects = data.get("projects")
+            return projects if isinstance(projects, list) else None
+    except Exception as e:  # noqa: BLE001 — synken är trevnad, pipelinen går vidare
+        log.warning("Projektsynk från Projektkoll misslyckades: %s", e)
+        return None
